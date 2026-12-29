@@ -49,7 +49,8 @@ data "aws_iam_policy_document" "restrict_ec2_types" {
     resources = ["arn:aws:ec2:*:*:instance/*"]
 
     condition {
-      test     = "StringNotEquals"
+      # Wildcards like "t3*" only match with the StringLike operators.
+      test     = "StringNotLike"
       variable = "ec2:InstanceType"
 
       values = [

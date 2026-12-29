@@ -1,5 +1,5 @@
 variable organization_root {
-    default = "r-qmkp"
+    default = "r-xxxx" # your organization root ID: aws organizations list-roots
 }
 
 variable "attach_restrict_region_ous" {
