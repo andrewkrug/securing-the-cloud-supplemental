@@ -4,7 +4,7 @@ Parameters:
   InstanceType:
     Type: String
     Description: EC2 instance type, e.g. m1.small, m1.large, etc.
-    Default: t2.micro
+    Default: t3.micro
   InstanceProfileArn:
     Type: String
     Description: The ARN of the instance profile to bind to the hosts.  This will have already been formed in another stack with IAM Permissions.
@@ -66,7 +66,7 @@ Resources:
         ApplicationName: !Ref ApplicationName
         Environment: !Ref Environment
         CustomVpcId: !GetAtt NetworkingStack.Outputs.VpcId
-        BlueJaysAMI: "ami-03c0c92f8de739e34"
+        BlueJaysAMI: "ami-043491c1e750bb434"
         ELBSecGroup: !GetAtt SecurityGroupStack.Outputs.ELBSecGroup
         InstanceSecGroup: !GetAtt SecurityGroupStack.Outputs.InstanceSecGroup
         InstanceProfileArn: !ImportValue bluejays-delivery-role

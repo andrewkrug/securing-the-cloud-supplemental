@@ -11,9 +11,9 @@ Parameters:
     Type: String
     Description: The vpc id of the vpc you would like to deploy the security groups in.
   BlueJaysAMI:
-    Type: String
-    Description: "AMI ID must be in us-west-2 only."
-    Default: "ami-03c0c92f8de739e34"
+    Type: AWS::EC2::Image::Id
+    Description: "AMI ID must be in us-west-2 only. The default is the public Mr. BlueJays shoe store image (Amazon Linux 2023 with nginx)."
+    Default: "ami-043491c1e750bb434"
   ELBSecGroup:
     Type: String
     Description: "The ID of the ELB security group."
@@ -58,61 +58,65 @@ Resources:
       Protocol: HTTP
       VpcId:
         Ref: CustomVpcId
-  BlueJaysLaunchConfigProd:
-    Type: "AWS::AutoScaling::LaunchConfiguration"
+  BlueJaysLaunchTemplate:
+    # Launch templates replace launch configurations, which AWS accounts created
+    # after October 2024 can no longer create.
+    Type: "AWS::EC2::LaunchTemplate"
     Properties:
-      ImageId: !Ref BlueJaysAMI
-      IamInstanceProfile: !Ref InstanceProfileArn
-      UserData:
-        Fn::Base64: !Sub |
-          #cloud-config
+      LaunchTemplateData:
+        ImageId: !Ref BlueJaysAMI
+        InstanceType: !Ref InstanceSize
+        IamInstanceProfile:
+          Arn: !Ref InstanceProfileArn
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required # IMDSv2 only
+        SecurityGroupIds:
+          - Ref: InstanceSecGroup
+        UserData:
+          Fn::Base64: !Sub |
+            #cloud-config
 
-          packages:
-            - awslogs
+            # The Amazon CloudWatch agent replaces the retired awslogs agent.
+            # rsyslog writes /var/log/messages and /var/log/secure, which
+            # Amazon Linux 2023 does not create by default (it logs to journald).
+            packages:
+              - amazon-cloudwatch-agent
+              - rsyslog
 
-          write_files:
-            - content: |
-                #
-                # ------------------------------------------
-                # CLOUDWATCH LOGS AGENT CONFIGURATION FILE
-                # ------------------------------------------
-                [general]
-                state_file = /var/awslogs/state/agent-state
-                use_gzip_http_content_encoding = true
+            write_files:
+              - content: |
+                  {
+                    "agent": {
+                      "run_as_user": "root"
+                    },
+                    "logs": {
+                      "logs_collected": {
+                        "files": {
+                          "collect_list": [
+                            {
+                              "file_path": "/var/log/messages",
+                              "log_group_name": "/var/log/messages",
+                              "log_stream_name": "{instance_id}",
+                              "timestamp_format": "%b %d %H:%M:%S"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                path: /opt/aws/amazon-cloudwatch-agent/etc/bluejays-logs.json
 
-                [/var/log/messages]
-                datetime_format = %b %d %H:%M:%S
-                file = /var/log/messages
-                buffer_duration = 5000
-                log_stream_name = {instance_id}
-                initial_position = start_of_file
-                log_group_name = /var/log/messages
-
-              path: /etc/awslogs/awslogs.conf
-
-            - content: |
-                [plugins]
-                cwlogs = cwlogs
-
-                [default]
-                region = ${AWS::Region}
-              path: /etc/awslogs/awscli.conf
-
-            - content: |
-                echo export BLUEJAYS_ANALYTICS=${AnalyticsBucket}
-              path: /etc/profile.d/analytics-info
-          runcmd:
-              - mkdir -p /var/awslogs/state
-              - pip install --upgrade awscli
+              - content: |
+                  echo export BLUEJAYS_ANALYTICS=${AnalyticsBucket}
+                path: /etc/profile.d/analytics-info
+            runcmd:
               - touch /etc/profile.d/blue-jays.sh
               - chmod +x /etc/profile.d/blue-jays.sh
-              - sudo yum install -y https://s3.us-west-2.amazonaws.com/amazon-ssm-us-west-2/latest/linux_amd64/amazon-ssm-agent.rpm
-              - sudo start amazon-ssm-agent
-              - sudo /etc/init.d/awslogs start
-              - sudo chkconfig awslogs on
-      SecurityGroups:
-        - Ref: InstanceSecGroup
-      InstanceType: !Ref InstanceSize
+              - rpm -q amazon-ssm-agent || yum install -y https://s3.us-west-2.amazonaws.com/amazon-ssm-us-west-2/latest/linux_amd64/amazon-ssm-agent.rpm
+              - systemctl enable --now amazon-ssm-agent
+              - systemctl enable --now rsyslog
+              - /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/bluejays-logs.json
   BlueJaysASG:
     Type: "AWS::AutoScaling::AutoScalingGroup"
     Properties:
@@ -134,7 +138,9 @@ Resources:
       MaxSize: "2"
       MinSize: "1"
       VPCZoneIdentifier: !Ref AutoScaleGroupSubnetIds
-      LaunchConfigurationName: !Ref BlueJaysLaunchConfigProd
+      LaunchTemplate:
+        LaunchTemplateId: !Ref BlueJaysLaunchTemplate
+        Version: !GetAtt BlueJaysLaunchTemplate.LatestVersionNumber
     UpdatePolicy:
      AutoScalingRollingUpdate:
        MinInstancesInService: 1

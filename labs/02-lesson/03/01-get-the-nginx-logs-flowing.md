@@ -15,7 +15,7 @@ Within `supplemental/02-03/nested-cloudformation-example-nginx` you have been gi
 
 2. Double check the `iam-role` to ensure that it has logs: permissions.  _It does ... just go observe it_
 
-3. Examine the `ec2-stack.yml`.  Note what kind of changes have been made to the LaunchConfig.  Isn't CloudInit quite a bit cleaner?
+3. Examine the `ec2-stack.yml`.  Note what kind of changes have been made to the launch template's user data: cloud-init installs the Amazon CloudWatch agent and writes its configuration.  Isn't CloudInit quite a bit cleaner?
 
 4. In the terminal in the `unfederatedadministrator` role.  Go ahead and `make publish` to push the changed templates to the bucket.
 
