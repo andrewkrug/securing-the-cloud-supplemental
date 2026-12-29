@@ -6,9 +6,9 @@ Metadata:
     Description: "The github repository for the application is: github.com/andrewkrug/securing-the-cloud-supplemental"
 Parameters:
   BlueJaysAMI:
-    Type: String
-    Description: "AMI ID must be in us-west-2 only."
-    Default: "ami-03c0c92f8de739e34" # This should be your new AMI ID that lives within your account
+    Type: AWS::EC2::Image::Id
+    Description: "AMI ID must be in us-west-2 only. The default is the public Mr. BlueJays shoe store image (Amazon Linux 2023 with nginx)."
+    Default: "ami-043491c1e750bb434" # This should be your new AMI ID that lives within your account
 Resources:
   AnalyticsBucket:
     Type: 'AWS::S3::Bucket'
@@ -256,36 +256,33 @@ Resources:
       Protocol: HTTP
       VpcId:
         Ref: BlueJaysVPC
-  BlueJaysLaunchConfigProd:
-    Type: "AWS::AutoScaling::LaunchConfiguration"
+  BlueJaysLaunchTemplate:
+    # Launch templates replace launch configurations, which AWS accounts created
+    # after October 2024 can no longer create.
+    Type: "AWS::EC2::LaunchTemplate"
     DependsOn: DeliveryInstanceProfile
     Properties:
-      ImageId: !Ref BlueJaysAMI
-      IamInstanceProfile: !GetAtt DeliveryInstanceProfile.Arn
-      UserData:
-        Fn::Base64:
-          Fn::Join: [ "", [
-              "#!/bin/bash -xe",
-              "\n",
-              "REGION=$(curl 169.254.169.254/latest/meta-data/placement/availability-zone/ | sed 's/[a-z]$//')",
-              "\n",
-              "touch /etc/profile.d/blue-jays.sh",
-              "\n",
-              "chmod +x /etc/profile.d/blue-jays.sh",
-              # Remove these two lines from the template because we do not understand their purpose.
-              # "\n",
-              # "echo export IRON_BANK_BACKUP_LOC=\"https://qvnq4nrle9.execute-api.us-east-1.amazonaws.com/dev/\" >> /etc/profile.d/blue-jays.sh",
-              "\n",
-              "sudo yum install wget -y",
-              "\n",
-              "echo export BLUEJAYS_ANALYTICS=",
-              !Ref AnalyticsBucket,
-              " >> /etc/profile.d/analytics-info"
-            ]
-          ]
-      SecurityGroups:
-        - Ref: InternalELBSecGroup # Updated to reference the new group.
-      InstanceType: "t2.small"
+      LaunchTemplateData:
+        ImageId: !Ref BlueJaysAMI
+        InstanceType: "t3.small"
+        IamInstanceProfile:
+          Arn: !GetAtt DeliveryInstanceProfile.Arn
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required # IMDSv2 only
+        SecurityGroupIds:
+          - Ref: InternalELBSecGroup # Updated to reference the new group.
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash -xe
+            TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+            REGION=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/region)
+            touch /etc/profile.d/blue-jays.sh
+            chmod +x /etc/profile.d/blue-jays.sh
+            # Remove this line from the template because we do not understand their purpose.
+            # echo export IRON_BANK_BACKUP_LOC="https://qvnq4nrle9.execute-api.us-east-1.amazonaws.com/dev/" >> /etc/profile.d/blue-jays.sh
+            sudo yum install wget -y
+            echo export BLUEJAYS_ANALYTICS=${AnalyticsBucket} >> /etc/profile.d/analytics-info
   BlueJaysASG:
     Type: "AWS::AutoScaling::AutoScalingGroup"
     DependsOn: [ BlueJaysSubnet1, BlueJaysSubnet2, BlueJaysSubnet3 ]
@@ -307,7 +304,9 @@ Resources:
         - Ref: BlueJaysSubnet1
         - Ref: BlueJaysSubnet2
         - Ref: BlueJaysSubnet3
-      LaunchConfigurationName: !Ref BlueJaysLaunchConfigProd
+      LaunchTemplate:
+        LaunchTemplateId: !Ref BlueJaysLaunchTemplate
+        Version: !GetAtt BlueJaysLaunchTemplate.LatestVersionNumber
   ALBHTTPListener:
     Type : AWS::ElasticLoadBalancingV2::Listener
     DependsOn: ApplicationLoadBalancer
