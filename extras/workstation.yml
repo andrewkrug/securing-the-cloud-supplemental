@@ -6,9 +6,9 @@ Metadata:
     Description: "The github repository for the application is: github.com/andrewkrug/securing-the-cloud-supplemental"
 Parameters:
   WorkstationAMI:
-    Type: String
-    Description: "AMI ID must be in us-west-2 only."
-    Default: "ami-02feb72d7c79ad19a" # This should be your new AMI ID that lives within your account
+    Type: AWS::EC2::Image::Id
+    Description: "AMI ID must be in us-west-2 only. The default is the public securing-the-cloud workstation image."
+    Default: "ami-004954e14387d1b61" # This should be your new AMI ID that lives within your account
 Resources:
   WorkstationInternetGateway:
     Type: "AWS::EC2::InternetGateway"
@@ -166,15 +166,22 @@ Resources:
             Resource: "*"
       Roles:
         - Ref: DeliveryRole
-  WorkstationLaunchConfigProd:
-    Type: "AWS::AutoScaling::LaunchConfiguration"
+  WorkstationLaunchTemplate:
+    # Launch templates replace launch configurations, which AWS accounts created
+    # after October 2024 can no longer create.
+    Type: "AWS::EC2::LaunchTemplate"
     DependsOn: DeliveryInstanceProfile
     Properties:
-      ImageId: !Ref WorkstationAMI
-      IamInstanceProfile: !GetAtt DeliveryInstanceProfile.Arn
-      SecurityGroups:
-        - Ref: WorkstationSecGroup # Updated to reference the new group.
-      InstanceType: "t2.medium"
+      LaunchTemplateData:
+        ImageId: !Ref WorkstationAMI
+        InstanceType: "t3.medium"
+        IamInstanceProfile:
+          Arn: !GetAtt DeliveryInstanceProfile.Arn
+        MetadataOptions:
+          HttpEndpoint: enabled
+          HttpTokens: required # IMDSv2 only
+        SecurityGroupIds:
+          - Ref: WorkstationSecGroup # Updated to reference the new group.
   WorkstationASG:
     Type: "AWS::AutoScaling::AutoScalingGroup"
     DependsOn: [ WorkstationSubnet1, WorkstationSubnet2, WorkstationSubnet3 ]
@@ -194,4 +201,6 @@ Resources:
         - Ref: WorkstationSubnet1
         - Ref: WorkstationSubnet2
         - Ref: WorkstationSubnet3
-      LaunchConfigurationName: !Ref WorkstationLaunchConfigProd
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WorkstationLaunchTemplate
+        Version: !GetAtt WorkstationLaunchTemplate.LatestVersionNumber
